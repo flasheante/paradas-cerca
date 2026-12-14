@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14322b">
+<title>Paradas Cerca</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Public+Sans:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+/* Layout: one column of stop cards under a sticky location bar, built for one hand on a phone. */
+:root {
+  --bg: #f2f4f1;
+  --surface: #ffffff;
+  --ink: #17221f;
+  --muted: #5b6a65;
+  --line: #d9dfdb;
+  --brand: #14322b;
+  --brand-ink: #f2f4f1;
+  --live: #0e8a5f;
+  --soon: #b85c00;
+  --plate: #1d2a27;
+  --plate-ink: #f6d44a;
+  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-body: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1614; --surface: #18221f; --ink: #e6ece9; --muted: #93a39d; --line: #2a3733;
+    --brand: #0b1f1a; --brand-ink: #e6ece9; --live: #3ccf93; --soon: #f0a24a;
+    --plate: #0a0f0e; --plate-ink: #f6d44a;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--ink);
+  font: 15px/1.45 var(--font-body);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.wrap {
+  max-width: 640px; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+header {
+  position: sticky; top: 0; z-index: 5;
+  background: var(--brand); color: var(--brand-ink);
+  padding-top: env(safe-area-inset-top, 0px);
+}
+header .wrap { padding-block: 12px; display: grid; gap: 10px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+h1 { margin: 0; font: 700 1.6rem/1 var(--font-display); letter-spacing: .02em; text-transform: uppercase; }
+#where { font-size: .8rem; opacity: .8; min-height: 1.2em; }
+.controls { display: flex; gap: 8px; flex-wrap: wrap; }
+button, select, input {
+  font: inherit; border-radius: 8px; border: 1px solid transparent;
+}
+button {
+  background: var(--plate-ink); color: #1d2a27; font-weight: 600;
+  padding: 8px 14px; cursor: pointer;
+}
+button.ghost { background: transparent; color: inherit; border-color: color-mix(in srgb, currentColor 35%, transparent); }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--plate-ink); outline-offset: 2px; }
+select, input {
+  background: color-mix(in srgb, var(--brand-ink) 12%, transparent); color: var(--brand-ink);
+  border-color: color-mix(in srgb, var(--brand-ink) 25%, transparent); padding: 8px 10px;
+}
+select option { color: #17221f; }
+#filter { flex: 1 1 140px; min-width: 0; }
+#filter::placeholder { color: color-mix(in srgb, var(--brand-ink) 60%, transparent); }
+
+main .wrap { padding-block: 16px 32px; display: grid; gap: 12px; }
+.msg { color: var(--muted); padding: 24px 4px; text-align: center; }
+.msg strong { color: var(--ink); display: block; font-size: 1.05rem; margin-bottom: 4px; }
+
+.stop { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.stop-head { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; }
+.plate {
+  font: 500 .8rem/1 var(--font-mono); background: var(--plate); color: var(--plate-ink);
+  padding: 6px 8px; border-radius: 4px; letter-spacing: .04em; flex: none;
+}
+.stop-info { flex: 1; min-width: 0; }
+.addr { font-weight: 600; overflow-wrap: anywhere; }
+.dist { color: var(--muted); font-size: .82rem; font-variant-numeric: tabular-nums; display: flex; gap: 10px; flex-wrap: wrap; }
+.dist a { color: inherit; }
+
+.services { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.svc { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 14px; }
+.svc + .svc { border-top: 1px dashed var(--line); }
+.line {
+  font: 700 1.25rem/1 var(--font-display); min-width: 3.2rem; text-align: center;
+  padding: 5px 6px 4px; border-radius: 6px; background: var(--plate); color: #fff;
+}
+.head { font-size: .85rem; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.times { display: flex; gap: 8px; font-variant-numeric: tabular-nums; align-items: baseline; }
+.t { font-weight: 600; white-space: nowrap; }
+.t.next { font-size: 1.05rem; }
+.t.live { color: var(--live); }
+.t.live::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; margin-right: 4px; vertical-align: 1px; animation: pulse 1.6s infinite; }
+.t.now { color: var(--soon); }
+.t.later { color: var(--muted); font-weight: 500; font-size: .85rem; }
+.empty-svc { padding: 10px 14px; color: var(--muted); font-size: .85rem; border-top: 1px solid var(--line); }
+.loading-svc { padding: 10px 14px; border-top: 1px solid var(--line); }
+.bar { height: 10px; border-radius: 5px; background: var(--line); width: 70%; animation: shimmer 1.2s ease-in-out infinite alternate; }
+
+.map-wrap { position: relative; }
+#map {
+  height: 42vh; min-height: 240px; max-height: 420px;
+  border-bottom: 1px solid var(--line); background: var(--line);
+}
+#map[hidden] { display: none; }
+.leaflet-container { font: inherit; }
+.pin {
+  display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--plate); color: var(--plate-ink); border: 2px solid #fff;
+  font: 700 .85rem/1 var(--font-display); box-shadow: 0 1px 4px rgb(0 0 0 / .35);
+}
+.pin.active { background: var(--plate-ink); color: var(--plate); transform: scale(1.2); }
+.me-dot { width: 16px; height: 16px; border-radius: 50%; background: #1a73e8; border: 3px solid #fff; box-shadow: 0 0 0 2px rgb(26 115 232 / .35); }
+.leaflet-popup-content { margin: 10px 12px; min-width: 190px; }
+.pop-title { font-weight: 600; margin-bottom: 2px; }
+.pop-sub { color: #5b6a65; font-size: .8rem; margin-bottom: 6px; }
+.pop-row { display: flex; gap: 8px; align-items: center; padding: 3px 0; font-size: .85rem; }
+.pop-row .line { font-size: 1rem; min-width: 2.6rem; padding: 3px 4px 2px; }
+.pop-row .t { margin-left: auto; }
+.num {
+  font: 700 .95rem/1 var(--font-display); width: 22px; height: 22px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--line); color: var(--ink); flex: none; margin-top: 2px;
+}
+.stop.active { border-color: var(--plate); box-shadow: 0 0 0 2px var(--plate-ink); }
+.stop-head { cursor: pointer; }
+
+footer { color: var(--muted); font-size: .78rem; text-align: center; padding-bottom: 24px; }
+.legend { display: inline-flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
+
+@keyframes pulse { 50% { opacity: .35; } }
+@keyframes shimmer { to { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .t.live::before, .bar { animation: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="top">
+      <h1>Paradas cerca</h1>
+      <button id="locate" type="button">Ubicarme</button>
+    </div>
+    <div id="where">Buscando tu ubicación…</div>
+    <div class="controls">
+      <select id="radius" aria-label="Radio de búsqueda">
+        <option value="300">300 m</option>
+        <option value="500" selected>500 m</option>
+        <option value="800">800 m</option>
+        <option value="1200">1,2 km</option>
+      </select>
+      <input id="filter" type="search" placeholder="Filtrar línea (ej. 350)" aria-label="Filtrar por línea" inputmode="numeric">
+      <button id="refresh" class="ghost" type="button">Actualizar</button>
+      <button id="toggleMap" class="ghost" type="button" aria-pressed="true">Ocultar mapa</button>
+    </div>
+  </div>
+</header>
+
+<div class="map-wrap"><div id="map" aria-label="Mapa de paradas cercanas"></div></div>
+
+<main>
+  <div class="wrap" id="list">
+    <div class="msg"><strong>Esperando ubicación</strong>Permití el acceso a la ubicación para ver las paradas a tu alrededor.</div>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="legend"><span class="t live">en vivo</span><span>sin punto = horario programado</span></div>
+    <p>Datos de la API pública de Mendotran (OneBusAway). Se actualiza cada 30 s.</p>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const API = "https://mendotran.oba.visionblo.com/oba_api/api/where";
+  const MAX_STOPS = 12;
+  const REFRESH_MS = 30000;
+  const WALK_M_PER_MIN = 75;
+
+  const $ = (id) => document.getElementById(id);
+  const listEl = $("list"), whereEl = $("where"), radiusEl = $("radius"), filterEl = $("filter");
+
+  let pos = null;            // {lat, lon, acc}
+  let stops = [];            // [{id, code, address, lat, lon, dist}]
+  const arrivals = new Map(); // stopId -> {status: 'loading'|'ok'|'error', items}
+  let timer = null;
+  let activeId = null;
+
+  // Map: Leaflet + OpenStreetMap tiles. If Leaflet fails to load the list still works.
+  const mapEl = $("map");
+  const map = window.L ? L.map(mapEl, { zoomControl: false }).setView([-32.889833, -68.842812], 14) : null;
+  let meMarker = null, accCircle = null, radiusCircle = null;
+  const stopMarkers = new Map(); // stopId -> L.marker
+  if (map) {
+    L.control.zoom({ position: "bottomright" }).addTo(map);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    }).addTo(map);
+  } else {
+    mapEl.hidden = true;
+    $("toggleMap").hidden = true;
+  }
+
+  try {
+    const r = localStorage.getItem("radius"); if (r) radiusEl.value = r;
+    const f = localStorage.getItem("filter"); if (f) filterEl.value = f;
+  } catch {}
+
+  async function api(path, params) {
+    const url = new URL(API + "/" + path);
+    for (const [k, v] of Object.entries(params || {})) url.searchParams.set(k, v);
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const json = await res.json();
+    if (json.code !== 200) throw new Error(json.text || "Error de API");
+    return json.data;
+  }
+
+  function distance(a, b) {
+    const R = 6371000, rad = Math.PI / 180;
+    const dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+
+  function locate() {
+    if (!("geolocation" in navigator)) {
+      showMsg("Tu navegador no da ubicación", "Probá desde Chrome o Safari en el celular.");
+      return;
+    }
+    whereEl.textContent = "Buscando tu ubicación…";
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        pos = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy };
+        whereEl.textContent = `Tu ubicación · precisión ±${Math.round(pos.acc)} m`;
+        drawMe();
+        loadStops();
+      },
+      (err) => {
+        const why = err.code === 1
+          ? "Bloqueaste el permiso de ubicación. Habilitalo en la configuración del sitio y tocá «Ubicarme»."
+          : "No pudimos obtener tu ubicación. Revisá que el GPS esté activo y tocá «Ubicarme».";
+        whereEl.textContent = "Sin ubicación";
+        showMsg("Sin ubicación", why);
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 20000 }
+    );
+  }
+
+  async function loadStops() {
+    if (!pos) return;
+    const radius = Number(radiusEl.value);
+    const latSpan = (radius * 2) / 111320;
+    const lonSpan = (radius * 2) / (111320 * Math.cos(pos.lat * Math.PI / 180));
+    showMsg("Buscando paradas…", "");
+    try {
+      const data = await api("stops-for-location.json", { lat: pos.lat, lon: pos.lon, latSpan, lonSpan });
+      stops = data.list
+        .map((s) => ({ id: s.id, code: s.code || s.name, address: s.address || s.name, lat: s.lat, lon: s.lon, dist: distance(pos, s) }))
+        .filter((s) => s.dist <= radius)
+        .sort((a, b) => a.dist - b.dist)
+        .slice(0, MAX_STOPS);
+    } catch (e) {
+      showMsg("No se pudo cargar las paradas", "El servidor de Mendotran no respondió. Tocá «Actualizar» para reintentar.");
+      return;
+    }
+    if (!stops.length) {
+      showMsg("No hay paradas en este radio", "Probá con un radio más grande.");
+      return;
+    }
+    arrivals.clear();
+    activeId = null;
+    drawStops(radius);
+    render();
+    refreshArrivals();
+  }
+
+  function drawMe() {
+    if (!map) return;
+    const ll = [pos.lat, pos.lon];
+    if (!meMarker) {
+      meMarker = L.marker(ll, { icon: L.divIcon({ className: "", html: '<div class="me-dot"></div>', iconSize: [16, 16] }), zIndexOffset: 1000, keyboard: false })
+        .bindTooltip("Estás acá").addTo(map);
+      accCircle = L.circle(ll, { radius: pos.acc, color: "#1a73e8", weight: 1, fillOpacity: .08 }).addTo(map);
+    } else {
+      meMarker.setLatLng(ll);
+      accCircle.setLatLng(ll).setRadius(pos.acc);
+    }
+  }
+
+  function pinIcon(n, active) {
+    return L.divIcon({ className: "", html: `<div class="pin${active ? " active" : ""}">${n}</div>`, iconSize: [26, 26], iconAnchor: [13, 13], popupAnchor: [0, -14] });
+  }
+
+  function drawStops(radius) {
+    if (!map) return;
+    stopMarkers.forEach((m) => m.remove());
+    stopMarkers.clear();
+    if (radiusCircle) radiusCircle.remove();
+    radiusCircle = L.circle([pos.lat, pos.lon], { radius, color: "#14322b", weight: 1.5, dashArray: "6 6", fill: false, interactive: false }).addTo(map);
+    stops.forEach((s, i) => {
+      const m = L.marker([s.lat, s.lon], { icon: pinIcon(i + 1, false), title: `${s.code} · ${s.address}` })
+        .bindPopup("", { autoPanPadding: [20, 20] })
+        .on("click", () => setActive(s.id, false))
+        .addTo(map);
+      stopMarkers.set(s.id, m);
+    });
+    map.fitBounds(radiusCircle.getBounds(), { padding: [12, 12] });
+  }
+
+  function setActive(id, fromList) {
+    activeId = id;
+    stops.forEach((s, i) => { const m = stopMarkers.get(s.id); if (m) m.setIcon(pinIcon(i + 1, s.id === id)); });
+    document.querySelectorAll(".stop").forEach((el) => el.classList.toggle("active", el.dataset.id === id));
+    const m = stopMarkers.get(id);
+    if (fromList && m && map && !mapEl.hidden) {
+      map.flyTo(m.getLatLng(), Math.max(map.getZoom(), 17), { duration: .5 });
+      m.openPopup();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
+
+  function popupHtml(s, n, a, svcs) {
+    let body;
+    if (!a || a.status === "loading") body = `<div class="pop-sub">Cargando horarios…</div>`;
+    else if (a.status === "error") body = `<div class="pop-sub">No se pudieron cargar los horarios.</div>`;
+    else if (!svcs.length) body = `<div class="pop-sub">Sin colectivos en la próxima hora.</div>`;
+    else body = svcs.slice(0, 6).map((g) => `
+      <div class="pop-row">
+        <span class="line" style="${lineColors(g.color)}">${esc(g.line)}</span>
+        ${fmt(g.times[0], 0)}
+      </div>`).join("") + (svcs.length > 6 ? `<div class="pop-sub">y ${svcs.length - 6} más en la lista</div>` : "");
+    return `<div class="pop-title">${n}. ${esc(s.code)}</div><div class="pop-sub">${esc(s.address)} · ${Math.round(s.dist)} m</div>${body}`;
+  }
+
+  async function refreshArrivals() {
+    clearTimeout(timer);
+    const queue = stops.slice();
+    const worker = async () => {
+      while (queue.length) {
+        const s = queue.shift();
+        if (!arrivals.has(s.id)) arrivals.set(s.id, { status: "loading", items: [] });
+        try {
+          const data = await api(`arrivals-and-departures-for-stop/${encodeURIComponent(s.id)}.json`, { minutesBefore: 0, minutesAfter: 65 });
+          arrivals.set(s.id, { status: "ok", items: data.entry.arrivalsAndDepartures || [] });
+        } catch {
+          const prev = arrivals.get(s.id);
+          arrivals.set(s.id, { status: prev && prev.status === "ok" ? "ok" : "error", items: prev ? prev.items : [] });
+        }
+        render();
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    if (!document.hidden) timer = setTimeout(refreshArrivals, REFRESH_MS);
+  }
+
+  function groupServices(items) {
+    const now = Date.now();
+    const groups = new Map();
+    for (const a of items) {
+      const t = a.predicted && a.predictedArrivalTime ? a.predictedArrivalTime : a.scheduledArrivalTime;
+      const mins = Math.round((t - now) / 60000);
+      if (mins < -1) continue;
+      const key = a.routeShortName + "|" + a.tripHeadsign;
+      if (!groups.has(key)) groups.set(key, { line: a.routeShortName, headsign: (a.tripHeadsign || "").trim(), color: a.color, times: [] });
+      groups.get(key).times.push({ mins: Math.max(0, mins), live: !!a.predicted });
+    }
+    const out = [...groups.values()];
+    out.forEach((g) => g.times.sort((a, b) => a.mins - b.mins));
+    out.sort((a, b) => a.times[0].mins - b.times[0].mins);
+    return out;
+  }
+
+  function lineColors(hex) {
+    if (!/^[0-9a-f]{6}$/i.test(hex || "")) return "";
+    const n = parseInt(hex, 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+    const fg = (r * 299 + g * 587 + b * 114) / 1000 > 150 ? "#111" : "#fff";
+    return `background:#${hex};color:${fg}`;
+  }
+
+  function fmt(t, i) {
+    const cls = ["t", i === 0 ? "next" : "later", t.live ? "live" : "", t.mins <= 1 ? "now" : ""].join(" ");
+    const label = t.mins <= 1 ? "llegando" : t.mins + " min";
+    return `<span class="${cls}">${label}</span>`;
+  }
+
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  function render() {
+    const q = filterEl.value.trim().toLowerCase();
+    const cards = stops.map((s, i) => {
+      const a = arrivals.get(s.id);
+      const n = i + 1;
+      const marker = stopMarkers.get(s.id);
+      let svcs = a && a.status === "ok" ? groupServices(a.items) : [];
+      if (q) svcs = svcs.filter((g) => g.line.toLowerCase().includes(q) || g.headsign.toLowerCase().includes(q));
+      const hidden = q && a && a.status === "ok" && !svcs.length;
+      if (marker) {
+        if (hidden) marker.remove(); else if (!map.hasLayer(marker)) marker.addTo(map);
+        marker.setPopupContent(popupHtml(s, n, a, svcs));
+      }
+      if (hidden) return "";
+      let body;
+      if (!a || a.status === "loading") {
+        body = `<div class="loading-svc"><div class="bar"></div></div>`;
+      } else if (a.status === "error") {
+        body = `<div class="empty-svc">No se pudieron cargar los horarios.</div>`;
+      } else {
+        body = svcs.length
+          ? `<ul class="services">${svcs.map((g) => `
+              <li class="svc">
+                <span class="line" style="${lineColors(g.color)}">${esc(g.line)}</span>
+                <span class="head" title="${esc(g.headsign)}">${esc(g.headsign)}</span>
+                <span class="times">${g.times.slice(0, 3).map(fmt).join("")}</span>
+              </li>`).join("")}</ul>`
+          : `<div class="empty-svc">Sin colectivos en la próxima hora.</div>`;
+      }
+      const walk = Math.max(1, Math.round(s.dist / WALK_M_PER_MIN));
+      const maps = `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}&travelmode=walking`;
+      return `
+        <article class="stop${s.id === activeId ? " active" : ""}" data-id="${esc(s.id)}">
+          <div class="stop-head" title="Ver en el mapa">
+            <span class="num">${n}</span>
+            <span class="plate">${esc(s.code)}</span>
+            <div class="stop-info">
+              <div class="addr">${esc(s.address)}</div>
+              <div class="dist"><span>${Math.round(s.dist)} m · ${walk} min a pie</span><a href="${maps}" target="_blank" rel="noopener">Cómo llegar</a></div>
+            </div>
+          </div>
+          ${body}
+        </article>`;
+    }).join("");
+    listEl.innerHTML = cards || `<div class="msg"><strong>Ninguna parada cercana tiene esa línea</strong>Borrá el filtro o ampliá el radio.</div>`;
+  }
+
+  function showMsg(title, text) {
+    listEl.innerHTML = `<div class="msg"><strong>${esc(title)}</strong>${esc(text)}</div>`;
+  }
+
+  listEl.addEventListener("click", (e) => {
+    if (e.target.closest("a")) return;
+    const head = e.target.closest(".stop-head");
+    if (head) setActive(head.parentElement.dataset.id, true);
+  });
+  $("toggleMap").addEventListener("click", (e) => {
+    mapEl.hidden = !mapEl.hidden;
+    e.currentTarget.textContent = mapEl.hidden ? "Mostrar mapa" : "Ocultar mapa";
+    e.currentTarget.setAttribute("aria-pressed", String(!mapEl.hidden));
+    try { localStorage.setItem("mapHidden", mapEl.hidden ? "1" : ""); } catch {}
+    if (!mapEl.hidden && map) {
+      map.invalidateSize();
+      if (radiusCircle) map.fitBounds(radiusCircle.getBounds(), { padding: [12, 12] });
+    }
+  });
+  try {
+    if (map && localStorage.getItem("mapHidden")) { mapEl.hidden = true; $("toggleMap").textContent = "Mostrar mapa"; $("toggleMap").setAttribute("aria-pressed", "false"); }
+  } catch {}
+
+  $("locate").addEventListener("click", locate);
+  $("refresh").addEventListener("click", () => (stops.length ? refreshArrivals() : locate()));
+  radiusEl.addEventListener("change", () => { try { localStorage.setItem("radius", radiusEl.value); } catch {} loadStops(); });
+  filterEl.addEventListener("input", () => { try { localStorage.setItem("filter", filterEl.value); } catch {} render(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearTimeout(timer);
+    else if (stops.length) refreshArrivals();
+  });
+  // Re-render every 20 s so "X min" counts down between API refreshes.
+  setInterval(() => { if (stops.length && !document.hidden) render(); }, 20000);
+
+  locate();
+})();
+</script>
+</body>
+</html>
